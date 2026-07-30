@@ -185,19 +185,27 @@ export class RoomStore {
     round.closedAt = this.now()
     if (room.openRoundKey === round.questionKey) room.openRoundKey = null
 
+    // Capturado antes do closure: dentro do then() o campo volta a ser
+    // Date | null aos olhos do compilador, porque e mutavel por fora.
+    const revealedAt = round.closedAt
+
     // Arquivamento nunca bloqueia nem derruba a revelação.
-    void this.archive
-      .save({
-        id: round.id,
-        roomCode: room.code,
-        roomLabel: room.label,
-        questionKey: round.questionKey,
-        optionCount: round.optionCount,
-        counts: [...round.counts],
-        total: round.voters.size,
-        openedAt: round.openedAt,
-        revealedAt: round.closedAt,
-      })
+    // Promise.resolve().then(...) garante que mesmo um throw sincrono dentro
+    // de save() vire uma rejeicao capturada pelo catch, e nao um throw direto.
+    void Promise.resolve()
+      .then(() =>
+        this.archive.save({
+          id: round.id,
+          roomCode: room.code,
+          roomLabel: room.label,
+          questionKey: round.questionKey,
+          optionCount: round.optionCount,
+          counts: [...round.counts],
+          total: round.voters.size,
+          openedAt: round.openedAt,
+          revealedAt,
+        }),
+      )
       .catch((erro: unknown) => this.onArchiveError(erro))
 
     return round

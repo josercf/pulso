@@ -73,13 +73,13 @@ describe('RoomStore, revelação', () => {
     expect(revelada.counts).toEqual([0, 0, 1, 0])
   })
 
-  it('revelar é idempotente e arquiva uma única vez', () => {
+  it('revelar é idempotente e arquiva uma única vez', async () => {
     const { round } = store.openRound(code, token, { questionKey: 'q1', optionCount: 4 })
     store.vote(code, { optionIndex: 0, voterId: 'v1' })
     const primeira = store.reveal(round.id, token)
     const segunda = store.reveal(round.id, token)
     expect(segunda.counts).toEqual(primeira.counts)
-    expect(salvas).toHaveLength(1)
+    await vi.waitFor(() => expect(salvas).toHaveLength(1))
   })
 
   it('arquiva com o agregado correto', async () => {
@@ -121,6 +121,35 @@ describe('RoomStore, revelação', () => {
       optionCount: 2,
     })
     expect(() => outro.reveal(round.id, sala.hostToken)).not.toThrow()
+  })
+
+  it('falha sincrona de arquivamento tambem nao propaga para quem revelou', async () => {
+    const erros: unknown[] = []
+    const quebradoSincrono: Archive = {
+      // Sem async: o throw acontece antes de qualquer promise existir.
+      save(): Promise<void> {
+        throw new Error('disco cheio')
+      },
+    }
+    const outro = new RoomStore({
+      archive: quebradoSincrono,
+      onArchiveError: (e) => erros.push(e),
+    })
+    const sala = outro.createRoom({})
+    const { round } = outro.openRound(sala.code, sala.hostToken, {
+      questionKey: 'q1',
+      optionCount: 2,
+    })
+    outro.vote(sala.code, { optionIndex: 1, voterId: 'v1' })
+
+    let revelada: ReturnType<typeof outro.reveal> | undefined
+    expect(() => {
+      revelada = outro.reveal(round.id, sala.hostToken)
+    }).not.toThrow()
+
+    expect(revelada?.status).toBe('revelada')
+    expect(revelada?.counts).toEqual([0, 1])
+    await vi.waitFor(() => expect(erros).toHaveLength(1))
   })
 
   it('rejeita revelação com token errado', () => {
