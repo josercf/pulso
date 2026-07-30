@@ -6,6 +6,7 @@ import { DomainError } from './domain/errors.js'
 import { RoomStore } from './domain/room-store.js'
 import { type Archive, nullArchive } from './persistence/archive.js'
 import { roomsRoutes } from './routes/rooms.js'
+import { roundsRoutes } from './routes/rounds.js'
 
 export interface AppDeps {
   config: Config
@@ -56,6 +57,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   })
 
   app.register(roomsRoutes, { store, config })
+  app.register(roundsRoutes, { store })
 
   app.get('/health', async () => ({
     ok: true,
