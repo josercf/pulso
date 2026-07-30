@@ -1,18 +1,21 @@
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify'
 import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
+import { Hub } from './broadcast/hub.js'
 import type { Config } from './config.js'
 import { DomainError } from './domain/errors.js'
 import { RoomStore } from './domain/room-store.js'
 import { type Archive, nullArchive } from './persistence/archive.js'
 import { roomsRoutes } from './routes/rooms.js'
 import { roundsRoutes } from './routes/rounds.js'
+import { streamRoutes } from './routes/stream.js'
 import { votesRoutes } from './routes/votes.js'
 
 export interface AppDeps {
   config: Config
   store?: RoomStore
   archive?: Archive
+  hub?: Hub
 }
 
 declare module 'fastify' {
@@ -42,6 +45,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         app.log.error({ erro }, 'falha ao arquivar rodada, apuração entregue mesmo assim'),
     })
 
+  const hub = deps.hub ?? new Hub()
+
   app.decorate('store', store)
 
   // crossOriginResourcePolicy precisa ser cross-origin: o deck vive em outra
@@ -58,8 +63,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   })
 
   app.register(roomsRoutes, { store, config })
-  app.register(roundsRoutes, { store })
-  app.register(votesRoutes, { store })
+  app.register(roundsRoutes, { store, hub })
+  app.register(votesRoutes, { store, hub })
+  app.register(streamRoutes, { store, hub })
 
   app.get('/health', async () => ({
     ok: true,
@@ -93,7 +99,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (removidas > 0) app.log.info({ removidas }, 'salas expiradas removidas')
   }, INTERVALO_SWEEP_MS)
   relogioSweep.unref()
-  app.addHook('onClose', async () => clearInterval(relogioSweep))
+  app.addHook('onClose', async () => {
+    clearInterval(relogioSweep)
+    hub.close()
+  })
 
   return app
 }
