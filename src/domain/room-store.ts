@@ -142,16 +142,27 @@ export class RoomStore {
     return { room, round }
   }
 
-  /** Implementação completa na Task 4. */
   vote(code: string, input: VoteInput): Round {
     const sala = this.getRoom(code)
+    if (!input.voterId || input.voterId.trim() === '') throw erros.voterIdAusente()
+
     const questionKey = sala.openRoundKey
     if (!questionKey) throw erros.semRodadaAberta()
     const round = sala.rounds.get(questionKey)
     if (!round || round.status !== 'aberta') throw erros.semRodadaAberta()
 
+    if (
+      !Number.isInteger(input.optionIndex) ||
+      input.optionIndex < 0 ||
+      input.optionIndex >= round.optionCount
+    ) {
+      throw erros.opcaoInvalida()
+    }
+
     const anterior = round.voters.get(input.voterId)
-    if (anterior !== undefined) round.counts[anterior] = (round.counts[anterior] ?? 0) - 1
+    if (anterior !== undefined) {
+      round.counts[anterior] = Math.max(0, (round.counts[anterior] ?? 0) - 1)
+    }
     round.counts[input.optionIndex] = (round.counts[input.optionIndex] ?? 0) + 1
     round.voters.set(input.voterId, input.optionIndex)
     return round
