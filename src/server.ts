@@ -1,0 +1,95 @@
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify'
+import cors from '@fastify/cors'
+import helmet from '@fastify/helmet'
+import type { Config } from './config.js'
+import { DomainError } from './domain/errors.js'
+import { RoomStore } from './domain/room-store.js'
+import { type Archive, nullArchive } from './persistence/archive.js'
+import { roomsRoutes } from './routes/rooms.js'
+
+export interface AppDeps {
+  config: Config
+  store?: RoomStore
+  archive?: Archive
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    store: RoomStore
+  }
+}
+
+const INTERVALO_SWEEP_MS = 5 * 60 * 1000
+
+export function buildApp(deps: AppDeps): FastifyInstance {
+  const { config } = deps
+  const archive = deps.archive ?? nullArchive
+
+  const app = Fastify({
+    logger: { level: config.logLevel },
+    bodyLimit: 4096,
+    trustProxy: true,
+  })
+
+  const store =
+    deps.store ??
+    new RoomStore({
+      defaultTtlHours: config.roomTtlHours,
+      archive,
+      onArchiveError: (erro) =>
+        app.log.error({ erro }, 'falha ao arquivar rodada, apuração entregue mesmo assim'),
+    })
+
+  app.decorate('store', store)
+
+  // crossOriginResourcePolicy precisa ser cross-origin: o deck vive em outra
+  // origem e carrega /client.js e o QR como <img>. O padrão same-origin do
+  // helmet bloquearia os dois no navegador, sem erro visível no servidor.
+  app.register(helmet, {
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+  app.register(cors, {
+    origin: config.allowedOrigins.length > 0 ? config.allowedOrigins : false,
+    methods: ['GET', 'POST'],
+    allowedHeaders: ['content-type', 'x-admin-key', 'x-host-token'],
+  })
+
+  app.register(roomsRoutes, { store, config })
+
+  app.get('/health', async () => ({
+    ok: true,
+    rooms: store.size(),
+    archive: config.databaseUrl ? 'postgres' : 'off',
+    uptime: Math.round(process.uptime()),
+  }))
+
+  app.setErrorHandler((erro: FastifyError | DomainError, _request, reply) => {
+    if (erro instanceof DomainError) {
+      return reply.code(erro.status).send({ error: erro.code, message: erro.message })
+    }
+    if (erro.statusCode === 429) {
+      return reply
+        .code(429)
+        .send({ error: 'muitas_requisicoes', message: 'Aguarde um instante e tente de novo.' })
+    }
+    if (erro.statusCode && erro.statusCode < 500) {
+      return reply
+        .code(erro.statusCode)
+        .send({ error: 'requisicao_invalida', message: erro.message })
+    }
+    app.log.error({ erro }, 'erro não tratado')
+    return reply
+      .code(500)
+      .send({ error: 'erro_interno', message: 'Erro interno do serviço.' })
+  })
+
+  const relogioSweep = setInterval(() => {
+    const removidas = store.sweep()
+    if (removidas > 0) app.log.info({ removidas }, 'salas expiradas removidas')
+  }, INTERVALO_SWEEP_MS)
+  relogioSweep.unref()
+  app.addHook('onClose', async () => clearInterval(relogioSweep))
+
+  return app
+}

@@ -211,6 +211,10 @@ export class RoomStore {
     return round
   }
 
+  size(): number {
+    return this.rooms.size
+  }
+
   sweep(): number {
     const agora = this.now().getTime()
     let removidas = 0
