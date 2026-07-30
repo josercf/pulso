@@ -54,6 +54,9 @@ describe('rotas de rodada', () => {
       total: null,
     })
     expect(typeof resposta.json().roundId).toBe('string')
+    const corpo = resposta.json() as { openedAt: string }
+    expect(typeof corpo.openedAt).toBe('string')
+    expect(new Date(corpo.openedAt).toISOString()).toBe(corpo.openedAt)
   })
 
   it('reabrir a mesma questionKey responde 200', async () => {
@@ -93,6 +96,7 @@ describe('rotas de rodada', () => {
       payload: { questionKey: 'q1', optionCount: 4 },
     })
     expect(resposta.statusCode).toBe(403)
+    expect(resposta.json().error).toBe('token_invalido')
   })
 
   it('recusa abertura em sala inexistente', async () => {
@@ -156,6 +160,7 @@ describe('rotas de rodada', () => {
       headers: { 'x-host-token': 'errado' },
     })
     expect(resposta.statusCode).toBe(403)
+    expect(resposta.json().error).toBe('token_invalido')
   })
 
   it('recusa revelação de rodada inexistente', async () => {
