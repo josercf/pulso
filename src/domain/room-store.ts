@@ -7,11 +7,14 @@ import {
   type Room,
   type Round,
 } from './room.js'
+import { type Archive, nullArchive } from '../persistence/archive.js'
 
 export interface RoomStoreOptions {
   /** Injetável para testar TTL sem relógio real. */
   now?: () => Date
   defaultTtlHours?: number
+  archive?: Archive
+  onArchiveError?: (erro: unknown) => void
 }
 
 export interface OpenRoundInput {
@@ -35,10 +38,14 @@ export class RoomStore {
   private readonly roundIndex = new Map<string, string>()
   private readonly now: () => Date
   private readonly defaultTtlHours: number
+  private readonly archive: Archive
+  private readonly onArchiveError: (erro: unknown) => void
 
   constructor(options: RoomStoreOptions = {}) {
     this.now = options.now ?? (() => new Date())
     this.defaultTtlHours = options.defaultTtlHours ?? 12
+    this.archive = options.archive ?? nullArchive
+    this.onArchiveError = options.onArchiveError ?? (() => {})
   }
 
   createRoom(input: { label?: string | null; ttlHours?: number }): Room {
@@ -166,6 +173,46 @@ export class RoomStore {
     round.counts[input.optionIndex] = (round.counts[input.optionIndex] ?? 0) + 1
     round.voters.set(input.voterId, input.optionIndex)
     return round
+  }
+
+  reveal(roundId: string, token: string | undefined): Round {
+    const { room, round } = this.findRound(roundId)
+    if (!token || token !== room.hostToken) throw erros.tokenInvalido()
+
+    if (round.status === 'revelada') return round
+
+    round.status = 'revelada'
+    round.closedAt = this.now()
+    if (room.openRoundKey === round.questionKey) room.openRoundKey = null
+
+    // Arquivamento nunca bloqueia nem derruba a revelação.
+    void this.archive
+      .save({
+        id: round.id,
+        roomCode: room.code,
+        roomLabel: room.label,
+        questionKey: round.questionKey,
+        optionCount: round.optionCount,
+        counts: [...round.counts],
+        total: round.voters.size,
+        openedAt: round.openedAt,
+        revealedAt: round.closedAt,
+      })
+      .catch((erro: unknown) => this.onArchiveError(erro))
+
+    return round
+  }
+
+  sweep(): number {
+    const agora = this.now().getTime()
+    let removidas = 0
+    for (const sala of [...this.rooms.values()]) {
+      if (sala.expiresAt.getTime() <= agora) {
+        this.dropRoom(sala)
+        removidas += 1
+      }
+    }
+    return removidas
   }
 
   private closeOpenRound(sala: Room, exceto: string): void {
