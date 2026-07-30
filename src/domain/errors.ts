@@ -13,7 +13,7 @@ export const erros = {
   salaInexistente: () =>
     new DomainError('sala_inexistente', 404, 'Sala inexistente ou expirada.'),
   tokenInvalido: () =>
-    new DomainError('token_invalido', 403, 'Token de host invalido.'),
+    new DomainError('token_invalido', 403, 'Token de host inválido.'),
   rodadaInexistente: () =>
     new DomainError('rodada_inexistente', 404, 'Rodada inexistente.'),
   semRodadaAberta: () =>
@@ -28,8 +28,8 @@ export const erros = {
     new DomainError(
       'option_count_divergente',
       400,
-      'Esta pergunta ja foi aberta com outro numero de alternativas.',
+      'Esta pergunta já foi aberta com outro número de alternativas.',
     ),
   questionKeyInvalida: () =>
-    new DomainError('question_key_invalida', 400, 'questionKey ausente ou invalida.'),
+    new DomainError('question_key_invalida', 400, 'questionKey ausente ou inválida.'),
 }
