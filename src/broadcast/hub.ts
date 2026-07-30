@@ -55,13 +55,34 @@ export class Hub {
 
     const timer = setTimeout(() => {
       this.tallyTimers.delete(roomCode)
-      const pendente = this.tallyPendente.get(roomCode)
-      if (!pendente) return
-      this.tallyPendente.delete(roomCode)
-      this.publish(roomCode, 'apuracao', pendente)
+      this.flushPendingTally(roomCode)
     }, this.tallyIntervalMs)
     timer.unref?.()
     this.tallyTimers.set(roomCode, timer)
+  }
+
+  /**
+   * Publica agora a apuração pendente da sala, sem esperar a janela de
+   * agregação, e cancela o timer futuro. Precisa ser chamado antes de
+   * qualquer evento que mude o estado da rodada (revelação ou abertura de
+   * outra rodada): sem isso, a apuração pendente vaza atrasada depois do
+   * evento que já tornou aquele número obsoleto, ou é sobrescrita em
+   * silêncio pela rodada seguinte, porque a fila é por sala, não por rodada.
+   */
+  flushTally(roomCode: string): void {
+    const timer = this.tallyTimers.get(roomCode)
+    if (timer) {
+      clearTimeout(timer)
+      this.tallyTimers.delete(roomCode)
+    }
+    this.flushPendingTally(roomCode)
+  }
+
+  private flushPendingTally(roomCode: string): void {
+    const pendente = this.tallyPendente.get(roomCode)
+    if (!pendente) return
+    this.tallyPendente.delete(roomCode)
+    this.publish(roomCode, 'apuracao', pendente)
   }
 
   subscriberCount(roomCode: string): number {

@@ -1,3 +1,4 @@
+import type { OutgoingHttpHeaders } from 'node:http'
 import type { FastifyInstance, FastifyPluginOptions } from 'fastify'
 import type { Hub, HubEvent } from '../broadcast/hub.js'
 import type { RoomStore } from '../domain/room-store.js'
@@ -27,12 +28,29 @@ export async function streamRoutes(app: FastifyInstance, deps: Deps): Promise<vo
         })
       }
 
-      reply.raw.writeHead(200, {
+      // reply.raw.writeHead sobrescreve tudo: se não juntarmos o que o
+      // Fastify já acumulou via reply.header (o Access-Control-Allow-Origin
+      // do @fastify/cors, os cabeçalhos do helmet), essas respostas somem e
+      // o EventSource do deck, que vive em outra origem, é bloqueado pelo
+      // navegador sem erro nenhum do lado do servidor.
+      //
+      // O merge é feito por atribuição indexada, e não por spread direto de
+      // reply.getHeaders(): o tipo que o Fastify declara para esse método
+      // marca toda propriedade conhecida (accept, authorization etc.) como
+      // number|string|string[], mais largo do que o tipo específico que o
+      // Node exige para essas mesmas chaves em OutgoingHttpHeaders. Um
+      // spread literal herda essas propriedades nomeadas e quebra a checagem;
+      // a atribuição via chave computada passa pela assinatura de índice.
+      const cabecalhosSse: OutgoingHttpHeaders = {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache, no-transform',
         connection: 'keep-alive',
         'x-accel-buffering': 'no',
-      })
+      }
+      for (const [chave, valor] of Object.entries(reply.getHeaders())) {
+        if (valor !== undefined && !(chave in cabecalhosSse)) cabecalhosSse[chave] = valor
+      }
+      reply.raw.writeHead(200, cabecalhosSse)
 
       const escrever = (evento: HubEvent) => {
         reply.raw.write(`event: ${evento.event}\n`)

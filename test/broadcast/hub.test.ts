@@ -82,4 +82,25 @@ describe('Hub', () => {
     expect(hub.subscriberCount('SALA01')).toBe(2)
     expect(hub.subscriberCount('SALA02')).toBe(1)
   })
+
+  it('flushTally publica a apuração pendente na hora e cancela o timer futuro', () => {
+    const recebidos: HubEvent[] = []
+    hub.subscribe('SALA01', (e) => recebidos.push(e))
+
+    hub.publishTally('SALA01', 'r1', 5)
+    hub.flushTally('SALA01')
+    expect(recebidos).toEqual([{ event: 'apuracao', data: { roundId: 'r1', recebidos: 5 } }])
+
+    // O timer original já foi cancelado pelo flush: avançar o relógio além
+    // da janela de agregação não pode gerar uma segunda entrega.
+    vi.advanceTimersByTime(250)
+    expect(recebidos).toHaveLength(1)
+  })
+
+  it('flushTally não publica nada quando não há apuração pendente', () => {
+    const recebidos: HubEvent[] = []
+    hub.subscribe('SALA01', (e) => recebidos.push(e))
+    expect(() => hub.flushTally('SALA01')).not.toThrow()
+    expect(recebidos).toHaveLength(0)
+  })
 })

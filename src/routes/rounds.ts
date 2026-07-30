@@ -39,6 +39,12 @@ export async function roundsRoutes(app: FastifyInstance, deps: Deps): Promise<vo
         },
       )
 
+      // Uma apuração pendente da rodada anterior nunca pode vazar depois da
+      // transição: sem o flush, ela ou chega atrasada (já com outra rodada
+      // aberta) ou é sobrescrita em silêncio pelo primeiro voto da rodada
+      // nova, porque a fila de agregação do Hub é por sala, não por rodada.
+      hub.flushTally(code)
+
       if (abertaAntes && abertaAntes.id !== round.id && abertaAntes.status === 'encerrada') {
         hub.publish(code, 'rodada-encerrada', { roundId: abertaAntes.id })
       }
@@ -58,6 +64,9 @@ export async function roundsRoutes(app: FastifyInstance, deps: Deps): Promise<vo
       typeof token === 'string' ? token : undefined,
     )
     const { room } = store.findRound(request.params.id)
+    // Sem isto, uma apuração agregada e ainda não emitida chega depois de
+    // rodada-revelada e o cliente recua na tela para a contagem em curso.
+    hub.flushTally(room.code)
     hub.publish(room.code, 'rodada-revelada', toPublicRound(round))
     return reply.code(200).send(toPublicRound(round))
   })
