@@ -1,0 +1,25 @@
+# Trecho a incorporar ao compose existente do home01 (~/infra/docker-compose.yml).
+# Nenhuma porta é publicada no host: o acesso vem pelo nginx-proxy-manager,
+# que já está na rede proxy-net junto com o Postgres compartilhado.
+services:
+  pulso:
+    image: ghcr.io/josercf/pulso:latest
+    container_name: pulso
+    restart: unless-stopped
+    networks:
+      - proxy-net
+    environment:
+      ADMIN_KEY: ${PULSO_ADMIN_KEY}
+      PUBLIC_BASE_URL: https://vote.jrcf.dev
+      ALLOWED_ORIGINS: https://josercf.github.io
+      DATABASE_URL: postgres://pulso:${PULSO_DB_PASSWORD}@postgres:5432/pulso
+      ROOM_TTL_HOURS: "12"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+networks:
+  proxy-net:
+    external: true

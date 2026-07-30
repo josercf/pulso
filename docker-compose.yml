@@ -1,0 +1,26 @@
+services:
+  pulso:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      ADMIN_KEY: desenvolvimento
+      PUBLIC_BASE_URL: http://localhost:3000
+      DATABASE_URL: postgres://pulso:pulso@postgres:5432/pulso
+      ALLOWED_ORIGINS: http://localhost:8000
+      LOG_LEVEL: debug
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pulso
+      POSTGRES_PASSWORD: pulso
+      POSTGRES_DB: pulso
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulso"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
