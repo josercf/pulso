@@ -1,4 +1,4 @@
-# ADR-001: Estado em memória, com arquivamento apenas no fechamento da rodada
+# ADR-001: Estado em memória, com arquivamento apenas na revelação da rodada
 
 - **Data:** 2026-07-30
 - **Status:** Aceita
@@ -14,7 +14,7 @@ Há também uma restrição de operação: a apresentação não pode depender d
 
 ## Decisão
 
-O estado da rodada em andamento vive em memória no processo. O PostgreSQL recebe **uma linha por rodada encerrada**, com o agregado, e a variável `DATABASE_URL` é opcional: sem ela, o serviço roda inteiro em memória.
+O estado da rodada em andamento vive em memória no processo. O PostgreSQL recebe **uma linha por rodada revelada**, com o agregado, e a variável `DATABASE_URL` é opcional: sem ela, o serviço roda inteiro em memória.
 
 ## Motivações
 

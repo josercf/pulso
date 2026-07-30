@@ -98,17 +98,26 @@ docker-compose.yml
 
 **Rodada.** Pertence a uma sala. Campos: `id` (UUID), `questionKey` (string opaca vinda do deck, por exemplo `aula01-quiz1`), `optionCount` (2 a 8), `status`, `counts` (vetor de inteiros), `voters` (mapa de `voterId` para índice votado), `openedAt`, `closedAt`.
 
+**A `questionKey` identifica a rodada dentro da sala.** Existe no máximo uma rodada por `questionKey`, e abrir uma rodada é sempre "buscar ou criar". É isso que faz voltar ao slide de uma pergunta anterior retomar a votação dela em vez de zerá-la.
+
 Estados e transições:
 
 ```
-aberta ---- reveal ----> revelada
-   |                        ^
-   +-- nova rodada aberta --+---> encerrada ---- reveal ---> revelada
+                 abrir esta questionKey
+              +---------------------------+
+              v                           |
+  (nova) -> aberta  -- abrir outra -->  encerrada
+              |         questionKey         |
+              |                             |
+              +--------- reveal ------------+
+                            |
+                            v
+                        revelada  (terminal)
 ```
 
 - `aberta`: aceita votos. **No máximo uma por sala.**
-- `encerrada`: não aceita votos, apuração não divulgada. É o estado de quem foi substituída por uma rodada nova.
-- `revelada`: não aceita votos, apuração divulgada. Estado terminal.
+- `encerrada`: não aceita votos, apuração não divulgada. É o estado de quem foi substituída por outra rodada. Abrir a mesma `questionKey` de novo a traz de volta para `aberta`, com os votos preservados.
+- `revelada`: não aceita votos, apuração divulgada. Estado terminal. Abrir a mesma `questionKey` de novo devolve a rodada como está, e o deck apenas redesenha as barras.
 
 **Voto.** Par de `optionIndex` e `voterId`. O `voterId` é um identificador aleatório gerado uma única vez no `localStorage` do celular. Dentro da mesma rodada, **o último voto do mesmo `voterId` substitui o anterior**, o que permite mudar de ideia e barra o spam de quem recarrega a página. Não há qualquer vínculo com identidade real.
 
@@ -130,36 +139,41 @@ body   { "label": "MWE 3SI terca-feira", "ttlHours": 12 }
 401    chave de admin ausente ou incorreta
 ```
 
-`deckParam` é o valor pronto para colar na URL do deck, descrito na seção 9.
+`deckParam` é o valor pronto para colar na URL do deck, descrito na seção 7.
 
 ### `POST /rooms/:code/rounds`
 
-Abre uma rodada. Requer o header `x-host-token`.
+Abre ou retoma a rodada daquela `questionKey`. Requer o header `x-host-token`.
 
 ```
 body   { "questionKey": "aula01-quiz1", "optionCount": 4 }
-201    { "roundId": "uuid", "questionKey": "...", "optionCount": 4,
-         "status": "aberta", "openedAt": "..." }
-200    já existia rodada aberta com a mesma questionKey; devolve a existente
+201    rodada criada
+       { "roundId": "uuid", "questionKey": "...", "optionCount": 4,
+         "status": "aberta", "openedAt": "...", "recebidos": 0 }
+200    rodada já existia; devolve o estado atual dela, com os votos preservados
 403    hostToken inválido
 404    sala inexistente ou expirada
-400    optionCount fora da faixa de 2 a 8
+400    optionCount fora da faixa de 2 a 8, ou diferente do registrado para essa questionKey
 ```
 
-Abrir uma rodada com `questionKey` diferente da rodada aberta atual **encerra a anterior** (status `encerrada`) e arquiva o resultado dela. A idempotência do 200 é o que faz voltar ao slide anterior não zerar a votação.
+Efeitos colaterais da abertura, nesta ordem:
+
+1. Qualquer outra rodada `aberta` na sala passa a `encerrada`.
+2. Se a rodada da `questionKey` estava `encerrada`, volta a `aberta` com os contadores intactos.
+3. Se estava `revelada`, permanece `revelada` e nenhum voto é aceito.
 
 ### `POST /rounds/:id/reveal`
 
-Fecha e revela numa única ação. Requer o header `x-host-token`.
+Fecha e revela numa única ação. Requer o header `x-host-token`; o serviço resolve a sala a partir do `roundId` para validar o token.
 
 ```
-201/200 { "roundId": "uuid", "status": "revelada",
-          "counts": [3, 27, 4, 1], "total": 35 }
-403     hostToken inválido
-404     rodada inexistente
+200    { "roundId": "uuid", "status": "revelada",
+         "counts": [3, 27, 4, 1], "total": 35 }
+403    hostToken inválido
+404    rodada inexistente ou pertencente a sala expirada
 ```
 
-Idempotente: revelar uma rodada já revelada devolve o mesmo resultado.
+Idempotente: revelar uma rodada já revelada devolve o mesmo resultado, sem gravar de novo.
 
 ### `POST /rooms/:code/votes`
 
@@ -238,7 +252,7 @@ O cliente grava o valor em `localStorage` sob a chave `pulso.session` e limpa o 
 
 Sem `DATABASE_URL`, o serviço roda inteiro em memória e o arquivamento é uma operação vazia. É esse o modo dos testes e do desenvolvimento local, o que dispensa subir banco para rodar a suíte.
 
-Com `DATABASE_URL`, ao encerrar ou revelar uma rodada, grava-se uma linha:
+Com `DATABASE_URL`, **a gravação acontece uma única vez, na revelação**. Rodada encerrada sem ter sido revelada não é arquivada, porque um resultado que nem o apresentador chegou a olhar não tem valor depois do evento. Isso também elimina a necessidade de atualizar uma linha já gravada.
 
 ```sql
 create schema if not exists voting;
@@ -251,9 +265,8 @@ create table if not exists voting.rounds (
   option_count  smallint    not null,
   counts        integer[]   not null,
   total         integer     not null,
-  revealed      boolean     not null,
   opened_at     timestamptz not null,
-  closed_at     timestamptz not null
+  revealed_at   timestamptz not null
 );
 
 create index if not exists rounds_question_key_idx on voting.rounds (question_key);
@@ -290,7 +303,7 @@ A degradação é o requisito mais importante do produto, porque o risco mais pr
 | `POST` de abertura de rodada falha | A área de votação some. Quiz local, sem mensagem de erro na projeção |
 | SSE cai no meio da rodada | O `EventSource` reconecta sozinho. Após 3 falhas consecutivas, o cliente desiste e o quiz segue local |
 | Postgres fora | O serviço funciona normalmente. Só o registro da rodada se perde, e isso vai para o log |
-| Volta ao slide já votado | A abertura é idempotente pela `questionKey`, então a rodada e os votos são preservados |
+| Volta ao slide de uma pergunta anterior | A rodada daquela `questionKey` é reaberta com os votos preservados, e a rodada corrente é encerrada |
 | Restart do container durante uma rodada | Os votos daquela rodada se perdem. O remédio é reabrir a rodada. Aceito, dado que rodadas duram cerca de 60 segundos |
 | Celular abre `/v/:code` sem rodada aberta | Tela de "aguardando a próxima pergunta", que se atualiza sozinha pelo SSE |
 
@@ -315,11 +328,15 @@ Vitest, com a suíte inteira rodando sem banco e sem rede externa. GitHub Action
 
 - Abrir rodada devolve estado `aberta` com contadores zerados.
 - Abrir a mesma `questionKey` duas vezes devolve a mesma rodada, sem zerar votos.
-- Abrir `questionKey` diferente encerra a anterior e a arquiva.
+- Abrir `questionKey` diferente encerra a anterior sem arquivá-la.
+- **Voltar para uma `questionKey` encerrada a reabre com os votos preservados.** Este é o teste que protege o cenário de voltar a um slide já votado.
+- Abrir uma `questionKey` já revelada não aceita votos novos nem altera os contadores.
+- Abrir uma `questionKey` existente com `optionCount` diferente é rejeitado.
 - O último voto do mesmo `voterId` substitui o anterior, e o total não cresce.
 - Voto em rodada `encerrada` ou `revelada` é rejeitado.
 - `optionIndex` fora da faixa é rejeitado.
-- Revelar é idempotente.
+- Revelar é idempotente e arquiva uma única vez.
+- Rodada encerrada e nunca revelada não é arquivada.
 - Sala expirada é removida na varredura e passa a responder como inexistente.
 
 **Integração via `app.inject()` do Fastify:**
