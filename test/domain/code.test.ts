@@ -7,7 +7,7 @@ import {
 } from '../../src/domain/code.js'
 
 describe('generateRoomCode', () => {
-  it('gera codigo com o tamanho definido', () => {
+  it('gera código com o tamanho definido', () => {
     expect(generateRoomCode()).toHaveLength(ROOM_CODE_LENGTH)
   })
 
@@ -19,13 +19,13 @@ describe('generateRoomCode', () => {
     }
   })
 
-  it('nao usa caracteres ambiguos', () => {
+  it('não usa caracteres ambíguos', () => {
     for (const ambiguo of ['0', '1', 'I', 'O', 'U']) {
       expect(ROOM_CODE_ALPHABET).not.toContain(ambiguo)
     }
   })
 
-  it('nao repete codigo em 1000 geracoes', () => {
+  it('não repete código em 1000 gerações', () => {
     const codigos = new Set<string>()
     for (let i = 0; i < 1000; i += 1) codigos.add(generateRoomCode())
     expect(codigos.size).toBe(1000)
@@ -39,7 +39,7 @@ describe('generateHostToken', () => {
     expect(token).toMatch(/^[A-Za-z0-9_-]+$/)
   })
 
-  it('nao repete token em 1000 geracoes', () => {
+  it('não repete token em 1000 gerações', () => {
     const tokens = new Set<string>()
     for (let i = 0; i < 1000; i += 1) tokens.add(generateHostToken())
     expect(tokens.size).toBe(1000)
