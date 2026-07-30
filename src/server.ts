@@ -6,6 +6,7 @@ import type { Config } from './config.js'
 import { DomainError } from './domain/errors.js'
 import { RoomStore } from './domain/room-store.js'
 import { type Archive, nullArchive } from './persistence/archive.js'
+import { clientRoutes } from './routes/client.js'
 import { roomsRoutes } from './routes/rooms.js'
 import { roundsRoutes } from './routes/rounds.js'
 import { streamRoutes } from './routes/stream.js'
@@ -68,6 +69,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(votesRoutes, { store, hub })
   app.register(streamRoutes, { store, hub })
   app.register(votePageRoutes, { store, config })
+  app.register(clientRoutes)
 
   app.get('/health', async () => ({
     ok: true,
