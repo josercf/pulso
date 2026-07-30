@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Votação</title>
+<style>
+  :root { --rosa: #ED145B; --fundo: #12141a; --carta: #1c1f28; --texto: #f4f5f7; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--fundo); color: var(--texto);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  }
+  header { text-align: center; margin-bottom: 24px; }
+  h1 { font-size: 15px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; opacity: .55; margin: 0 0 6px; }
+  .codigo { font-size: 30px; font-weight: 800; letter-spacing: .22em; }
+  #estado { text-align: center; font-size: 17px; opacity: .75; margin: 40px 0; }
+  #opcoes { display: grid; gap: 12px; }
+  button.opcao {
+    display: flex; align-items: center; gap: 16px; width: 100%;
+    padding: 22px 20px; border: 2px solid #2c3040; border-radius: 14px;
+    background: var(--carta); color: var(--texto); font-size: 20px; font-weight: 600;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  button.opcao .letra {
+    display: grid; place-items: center; width: 40px; height: 40px; flex: none;
+    border-radius: 10px; background: #2c3040; font-size: 18px; font-weight: 800;
+  }
+  button.opcao[aria-pressed="true"] { border-color: var(--rosa); background: #2a1420; }
+  button.opcao[aria-pressed="true"] .letra { background: var(--rosa); }
+  button.opcao:disabled { opacity: .45; }
+  footer { margin-top: auto; text-align: center; font-size: 13px; opacity: .4; padding-top: 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sala</h1>
+  <div class="codigo" id="codigo"></div>
+</header>
+
+<div id="estado">Aguardando a próxima pergunta</div>
+<div id="opcoes" hidden></div>
+
+<footer>Seu voto é anônimo</footer>
+
+<script>
+(function () {
+  var CODE = "__ROOM_CODE__";
+  var LETRAS = "ABCDEFGH";
+  document.getElementById("codigo").textContent = CODE;
+
+  var estado = document.getElementById("estado");
+  var opcoes = document.getElementById("opcoes");
+  var rodadaAtual = null;
+  var votoAtual = null;
+
+  var voterId = localStorage.getItem("pulso.voterId");
+  if (!voterId) {
+    voterId = "v_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    localStorage.setItem("pulso.voterId", voterId);
+  }
+
+  function limpar() {
+    opcoes.innerHTML = "";
+    opcoes.hidden = true;
+  }
+
+  function desenhar(rodada) {
+    rodadaAtual = rodada;
+    limpar();
+
+    if (!rodada || rodada.status !== "aberta") {
+      estado.textContent = rodada
+        ? "Votação encerrada. Aguarde a próxima pergunta"
+        : "Aguardando a próxima pergunta";
+      votoAtual = null;
+      return;
+    }
+
+    estado.textContent = "Escolha uma alternativa";
+    for (var i = 0; i < rodada.optionCount; i += 1) {
+      opcoes.appendChild(criarBotao(i));
+    }
+    opcoes.hidden = false;
+  }
+
+  function criarBotao(indice) {
+    var botao = document.createElement("button");
+    botao.className = "opcao";
+    botao.type = "button";
+    botao.setAttribute("aria-pressed", "false");
+    var letra = document.createElement("span");
+    letra.className = "letra";
+    letra.textContent = LETRAS[indice];
+    botao.appendChild(letra);
+    botao.appendChild(document.createTextNode("Alternativa " + LETRAS[indice]));
+    botao.addEventListener("click", function () { votar(indice); });
+    return botao;
+  }
+
+  function marcar(indice) {
+    var botoes = opcoes.querySelectorAll("button.opcao");
+    for (var i = 0; i < botoes.length; i += 1) {
+      botoes[i].setAttribute("aria-pressed", i === indice ? "true" : "false");
+    }
+  }
+
+  function votar(indice) {
+    marcar(indice);
+    votoAtual = indice;
+    estado.textContent = "Registrando";
+
+    fetch("/rooms/" + CODE + "/votes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ optionIndex: indice, voterId: voterId })
+    }).then(function (resposta) {
+      if (resposta.ok) {
+        estado.textContent = "Voto registrado. Pode trocar se quiser";
+      } else if (resposta.status === 409) {
+        estado.textContent = "A votação já foi encerrada";
+        marcar(-1);
+      } else {
+        estado.textContent = "Não foi possível registrar. Toque de novo";
+        marcar(-1);
+      }
+    }).catch(function () {
+      estado.textContent = "Sem conexão. Toque de novo";
+      marcar(-1);
+    });
+  }
+
+  var fonte = new EventSource("/rooms/" + CODE + "/stream");
+
+  fonte.addEventListener("sala", function (e) {
+    desenhar(JSON.parse(e.data).round);
+  });
+  fonte.addEventListener("rodada-aberta", function (e) {
+    desenhar(JSON.parse(e.data));
+  });
+  fonte.addEventListener("rodada-revelada", function (e) {
+    var dados = JSON.parse(e.data);
+    if (rodadaAtual && dados.roundId === rodadaAtual.roundId) desenhar(dados);
+  });
+  fonte.addEventListener("rodada-encerrada", function (e) {
+    var dados = JSON.parse(e.data);
+    if (rodadaAtual && dados.roundId === rodadaAtual.roundId) desenhar(null);
+  });
+})();
+</script>
+</body>
+</html>

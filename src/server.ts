@@ -9,6 +9,7 @@ import { type Archive, nullArchive } from './persistence/archive.js'
 import { roomsRoutes } from './routes/rooms.js'
 import { roundsRoutes } from './routes/rounds.js'
 import { streamRoutes } from './routes/stream.js'
+import { votePageRoutes } from './routes/vote-page.js'
 import { votesRoutes } from './routes/votes.js'
 
 export interface AppDeps {
@@ -66,6 +67,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(roundsRoutes, { store, hub })
   app.register(votesRoutes, { store, hub })
   app.register(streamRoutes, { store, hub })
+  app.register(votePageRoutes, { store, config })
 
   app.get('/health', async () => ({
     ok: true,
