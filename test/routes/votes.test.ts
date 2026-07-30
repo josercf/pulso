@@ -87,6 +87,7 @@ describe('POST /rooms/:code/votes', () => {
       payload: { optionIndex: 0, voterId: 'v1' },
     })
     expect(resposta.statusCode).toBe(404)
+    expect(resposta.json().error).toBe('sala_inexistente')
   })
 
   it('responde 400 para alternativa fora da faixa', async () => {
