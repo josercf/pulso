@@ -35,10 +35,19 @@ export async function createPostgresArchive(
   databaseUrl: string,
   deps: { pool?: PoolLike } = {},
 ): Promise<Archive> {
+  const poolInjetado = deps.pool !== undefined
   const pool: PoolLike =
     deps.pool ?? (new pg.Pool({ connectionString: databaseUrl, max: 4 }) as PoolLike)
 
-  await pool.query(MIGRACAO_SQL)
+  try {
+    await pool.query(MIGRACAO_SQL)
+  } catch (erro) {
+    // Fechar apenas o pool que criamos, não o injetado.
+    if (!poolInjetado) {
+      await pool.end()
+    }
+    throw erro
+  }
 
   return {
     async save(round: ArchivedRound): Promise<void> {

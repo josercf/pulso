@@ -31,13 +31,13 @@ const rodada = {
 }
 
 describe('createPostgresArchive', () => {
-  it('roda a migracao idempotente na criacao', async () => {
+  it('roda a migração idempotente na criação', async () => {
     const falso = poolFalso()
     await createPostgresArchive('postgres://x', { pool: falso.pool })
     expect(falso.chamadas[0]?.sql).toBe(MIGRACAO_SQL)
   })
 
-  it('a migracao usa apenas create if not exists', () => {
+  it('a migração usa apenas create if not exists', () => {
     expect(MIGRACAO_SQL).toContain('create schema if not exists voting')
     expect(MIGRACAO_SQL).toContain('create table if not exists voting.rounds')
     expect(MIGRACAO_SQL).not.toMatch(/drop\s/i)
@@ -63,7 +63,7 @@ describe('createPostgresArchive', () => {
     ])
   })
 
-  it('ignora conflito de chave primaria, para revelacao repetida nao quebrar', async () => {
+  it('ignora conflito de chave primária, para revelação repetida não quebrar', async () => {
     const falso = poolFalso()
     const archive = await createPostgresArchive('postgres://x', { pool: falso.pool })
     await archive.save(rodada)
@@ -75,10 +75,22 @@ describe('createPostgresArchive', () => {
       query: vi
         .fn()
         .mockResolvedValueOnce({ rows: [] })
-        .mockRejectedValueOnce(new Error('conexao recusada')),
+        .mockRejectedValueOnce(new Error('conexão recusada')),
       async end() {},
     }
     const archive = await createPostgresArchive('postgres://x', { pool })
-    await expect(archive.save(rodada)).rejects.toThrow('conexao recusada')
+    await expect(archive.save(rodada)).rejects.toThrow('conexão recusada')
+  })
+
+  it('não fecha pool injetado se migração falhar', async () => {
+    const end = vi.fn()
+    const pool = {
+      query: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('permissao negada')),
+      end,
+    }
+    await expect(createPostgresArchive('postgres://x', { pool })).rejects.toThrow('permissao negada')
+    expect(end).not.toHaveBeenCalled()
   })
 })
