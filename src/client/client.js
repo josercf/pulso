@@ -35,8 +35,13 @@
           /* modo privado sem storage: segue sem persistir */
         }
         if (historico && historico.replaceState) {
-          var limpa = ((local && local.pathname) || '') +
-            busca.replace(/([?&])pulso=[^&]*/, '$1').replace(/[?&]$/, '')
+          var partesQuery = busca.charAt(0) === '?' ? busca.slice(1).split('&') : []
+          var restantes = []
+          for (var j = 0; j < partesQuery.length; j += 1) {
+            if (partesQuery[j].split('=')[0] !== 'pulso') restantes.push(partesQuery[j])
+          }
+          var queryLimpa = restantes.length > 0 ? '?' + restantes.join('&') : ''
+          var limpa = ((local && local.pathname) || '') + queryLimpa
           historico.replaceState(null, '', limpa)
         }
       }
@@ -66,7 +71,15 @@
 
     function conectar() {
       if (!sessao || !FonteDeEventos) return
-      fonte = new FonteDeEventos(baseUrl + '/rooms/' + sessao.code + '/stream')
+      try {
+        fonte = new FonteDeEventos(baseUrl + '/rooms/' + sessao.code + '/stream')
+      } catch (e) {
+        // A conexão ao vivo falhou (ex.: CSP do deck bloqueando connect-src
+        // cross-origin). Só as atualizações em tempo real ficam fora do ar;
+        // abrir rodada e revelar continuam funcionando por HTTP normal.
+        fonte = null
+        return
+      }
 
       fonte.addEventListener('apuracao', function (e) {
         var dados = JSON.parse(e.data)

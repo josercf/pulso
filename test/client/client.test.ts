@@ -87,6 +87,71 @@ describe('cliente do deck', () => {
     expect(replaceState).toHaveBeenCalled()
   })
 
+  it('limpa a url mantendo outros parâmetros: pulso sozinho', async () => {
+    const replaceState = vi.fn()
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn(),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '?pulso=X7K2QP.tokensecreto', pathname: '/aula01.html' },
+      history: { replaceState },
+    })
+
+    cliente.start()
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/aula01.html')
+  })
+
+  it('limpa a url mantendo outros parâmetros: pulso primeiro, com outro depois', async () => {
+    const replaceState = vi.fn()
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn(),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: {
+        search: '?pulso=X7K2QP.tokensecreto&tema=escuro',
+        pathname: '/aula01.html',
+      },
+      history: { replaceState },
+    })
+
+    cliente.start()
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/aula01.html?tema=escuro')
+  })
+
+  it('limpa a url mantendo outros parâmetros: pulso por último, com outro antes', async () => {
+    const replaceState = vi.fn()
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn(),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: {
+        search: '?tema=escuro&pulso=X7K2QP.tokensecreto',
+        pathname: '/aula01.html',
+      },
+      history: { replaceState },
+    })
+
+    cliente.start()
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/aula01.html?tema=escuro')
+  })
+
+  it('limpa a url mantendo outros parâmetros: pulso entre dois outros', async () => {
+    const replaceState = vi.fn()
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn(),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: {
+        search: '?a=1&pulso=X7K2QP.tokensecreto&b=2',
+        pathname: '/aula01.html',
+      },
+      history: { replaceState },
+    })
+
+    cliente.start()
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/aula01.html?a=1&b=2')
+  })
+
   it('abre a rodada ao entrar no slide e injeta o qr', async () => {
     localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
     montarQuiz('aula01-quiz1', 4)
@@ -192,5 +257,249 @@ describe('cliente do deck', () => {
     cliente.start()
     await cliente.handleSlide(document.querySelector('.content-slide')!)
     expect(fetchFalso).not.toHaveBeenCalled()
+  })
+
+  it('sessão gravada mal formada é tratada como ausência de sessão', async () => {
+    const valoresInvalidos = ['semponto', 'a.', '.b', 'a.b.c']
+    for (const valor of valoresInvalidos) {
+      localStorage.clear()
+      localStorage.setItem('pulso.session', valor)
+      document.body.innerHTML = ''
+      montarQuiz('aula01-quiz1')
+      const fetchFalso = vi.fn()
+      const cliente = (await carregarCliente()).create({
+        fetch: fetchFalso,
+        EventSourceImpl: FakeEventSource,
+        baseUrl: 'https://vote.jrcf.dev',
+        location: { search: '' },
+      })
+
+      cliente.start()
+      expect(fetchFalso).not.toHaveBeenCalled()
+      expect(FakeEventSource.instancias).toHaveLength(0)
+      expect(document.querySelector('.pulso-area')).toBeNull()
+    }
+  })
+
+  it('falha ao ler o storage é tratada como ausência de sessão', async () => {
+    montarQuiz('aula01-quiz1')
+    const storageQueLanca = {
+      getItem: () => {
+        throw new Error('storage bloqueado')
+      },
+      setItem: () => {
+        throw new Error('storage bloqueado')
+      },
+    }
+    const fetchFalso = vi.fn()
+    const cliente = (await carregarCliente()).create({
+      fetch: fetchFalso,
+      storage: storageQueLanca,
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+
+    cliente.start()
+    expect(fetchFalso).not.toHaveBeenCalled()
+    expect(document.querySelector('.pulso-area')).toBeNull()
+  })
+
+  it('resposta não-ok ao abrir a rodada remove a área de votação sem lançar', async () => {
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+        json: async () => ({ error: 'muitas_requisicoes' }),
+      }),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+
+    await expect(
+      cliente.handleSlide(document.querySelector('.quiz-slide')!),
+    ).resolves.toBeUndefined()
+    expect(document.querySelector('.pulso-area')).toBeNull()
+  })
+
+  it('depois de três eventos de erro consecutivos do sse, a área de votação é removida', async () => {
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      }),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+    expect(document.querySelector('.pulso-area')).not.toBeNull()
+
+    const fonte = FakeEventSource.instancias[0]!
+    fonte.emitir('error', {})
+    fonte.emitir('error', {})
+    expect(document.querySelector('.pulso-area')).not.toBeNull()
+
+    fonte.emitir('error', {})
+    expect(document.querySelector('.pulso-area')).toBeNull()
+    expect(fonte.fechada).toBe(true)
+  })
+
+  it('reveal() bem sucedido desenha as barras a partir da resposta', async () => {
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ counts: [2, 1, 0, 1], total: 4 }),
+      })
+
+    const cliente = (await carregarCliente()).create({
+      fetch: fetchFalso,
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+    await cliente.reveal()
+
+    expect(fetchFalso).toHaveBeenNthCalledWith(
+      2,
+      'https://vote.jrcf.dev/rounds/r1/reveal',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'x-host-token': 'tokensecreto' }),
+      }),
+    )
+    const barras = document.querySelectorAll<HTMLElement>('.pulso-barra')
+    expect(barras).toHaveLength(4)
+    expect(barras[0]?.style.width).toBe('50%')
+  })
+
+  it('reveal() com falha de rede não lança e não desenha nada', async () => {
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      })
+      .mockRejectedValueOnce(new Error('sem rede'))
+
+    const cliente = (await carregarCliente()).create({
+      fetch: fetchFalso,
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+
+    await expect(cliente.reveal()).resolves.toBeUndefined()
+    expect(document.querySelector('.pulso-barra')).toBeNull()
+  })
+
+  it('falha ao construir o EventSource desliga só as atualizações ao vivo', async () => {
+    class FakeEventSourceQueLanca {
+      constructor() {
+        throw new Error('csp bloqueou a conexão cross-origin')
+      }
+    }
+
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ counts: [1, 3, 0, 0], total: 4 }),
+      })
+
+    const cliente = (await carregarCliente()).create({
+      fetch: fetchFalso,
+      EventSourceImpl: FakeEventSourceQueLanca,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+
+    expect(fetchFalso).toHaveBeenNthCalledWith(
+      1,
+      'https://vote.jrcf.dev/rooms/X7K2QP/rounds',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(document.querySelector('.pulso-qr')).not.toBeNull()
+
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'v' }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fetchFalso).toHaveBeenNthCalledWith(
+      2,
+      'https://vote.jrcf.dev/rounds/r1/reveal',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(document.querySelectorAll('.pulso-barra')).toHaveLength(4)
+  })
+
+  it('falha ao construir o EventSource ainda permite revelar clicando na alternativa', async () => {
+    class FakeEventSourceQueLanca {
+      constructor() {
+        throw new Error('csp bloqueou a conexão cross-origin')
+      }
+    }
+
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ counts: [1, 3, 0, 0], total: 4 }),
+      })
+
+    const cliente = (await carregarCliente()).create({
+      fetch: fetchFalso,
+      EventSourceImpl: FakeEventSourceQueLanca,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+
+    const opcao = document.querySelector('.quiz-options li')!
+    opcao.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fetchFalso).toHaveBeenNthCalledWith(
+      2,
+      'https://vote.jrcf.dev/rounds/r1/reveal',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(document.querySelectorAll('.pulso-barra')).toHaveLength(4)
   })
 })
