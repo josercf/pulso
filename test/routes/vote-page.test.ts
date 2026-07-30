@@ -43,9 +43,17 @@ describe('página de voto', () => {
     expect(resposta.body).not.toContain(sala.hostToken)
   })
 
+  it('a página define a content-security-policy da rota', async () => {
+    const resposta = await app.inject({ method: 'GET', url: `/v/${code}` })
+    expect(resposta.headers['content-security-policy']).toBe(
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
+    )
+  })
+
   it('responde 404 para sala inexistente', async () => {
     const resposta = await app.inject({ method: 'GET', url: '/v/ZZZZZZ' })
     expect(resposta.statusCode).toBe(404)
+    expect(resposta.json().error).toBe('sala_inexistente')
   })
 
   it('serve o qr code em svg', async () => {
@@ -58,5 +66,6 @@ describe('página de voto', () => {
   it('responde 404 no qr de sala inexistente', async () => {
     const resposta = await app.inject({ method: 'GET', url: '/v/ZZZZZZ/qr.svg' })
     expect(resposta.statusCode).toBe(404)
+    expect(resposta.json().error).toBe('sala_inexistente')
   })
 })
