@@ -19,7 +19,7 @@ npm test
 ADMIN_KEY=desenvolvimento PUBLIC_BASE_URL=http://localhost:3000 npm run dev
 ```
 
-## Como vai funcionar
+## Como funciona
 
 1. Antes do evento, o apresentador cria uma sala e recebe um código curto e um token de host.
 2. O deck da apresentação carrega `client.js` do serviço e abre uma rodada ao chegar em cada pergunta.

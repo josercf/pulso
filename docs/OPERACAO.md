@@ -2,7 +2,10 @@
 
 ## Subir no home01
 
-1. Criar o database dedicado na instância PostgreSQL existente:
+1. Criar o database dedicado na instância PostgreSQL existente. A senha usada aqui
+   no lugar de `TROCAR` é a mesma que vai em `PULSO_DB_PASSWORD` no passo 2:
+   senhas diferentes causam uma falha silenciosa de conexão, sem erro visível em
+   lugar nenhum, só o `/health` respondendo `archive: off`:
 
    ```bash
    docker exec -it postgres psql -U postgres -c "create user pulso with password 'TROCAR';"
@@ -11,11 +14,19 @@
 
 2. Acrescentar o serviço de `docker-compose.home01.yml` ao compose existente em
    `~/infra/docker-compose.yml`, definindo `PULSO_ADMIN_KEY` e `PULSO_DB_PASSWORD`
-   no `.env` ao lado.
+   no `.env` ao lado. `PULSO_DB_PASSWORD` precisa ser exatamente a senha criada
+   no passo 1.
 
-3. Subir: `docker compose up -d pulso`
+3. A imagem é publicada automaticamente pelo workflow de CI a cada merge em
+   `main`, nas tags `ghcr.io/josercf/pulso:latest` e
+   `ghcr.io/josercf/pulso:<sha do commit>`. O compose do passo anterior aponta
+   para `:latest`; para fixar uma versão específica em vez de seguir a última,
+   trocar a tag da imagem em `docker-compose.home01.yml` pelo SHA desejado
+   antes de subir.
 
-4. No nginx-proxy-manager, criar um proxy host:
+4. Subir: `docker compose up -d pulso`
+
+5. No nginx-proxy-manager, criar um proxy host:
    - Domain: `vote.jrcf.dev`
    - Forward: `pulso` porta `3000`
    - SSL: Let's Encrypt, com Force SSL
@@ -27,7 +38,7 @@
      proxy_read_timeout 3600s;
      ```
 
-5. Verificar: `curl -s https://vote.jrcf.dev/health`
+6. Verificar: `curl -s https://vote.jrcf.dev/health`
 
 ## Antes de cada aula
 

@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Permissão mínima por padrão: cada job eleva apenas o que precisa.
+permissions:
+  contents: read
+
 jobs:
   testes:
     runs-on: ubuntu-latest
@@ -25,3 +29,57 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t pulso:ci .
+
+      - name: Sobe o container e aguarda ficar pronto
+        run: |
+          docker run -d --name pulso-ci -p 3000:3000 \
+            -e ADMIN_KEY=teste -e PUBLIC_BASE_URL=http://localhost:3000 pulso:ci
+          pronto=""
+          for tentativa in $(seq 1 10); do
+            if curl -sf localhost:3000/health >/dev/null; then
+              pronto="sim"
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$pronto" ]; then
+            echo "o serviço não respondeu em /health a tempo"
+            docker logs pulso-ci
+            exit 1
+          fi
+
+      - name: Confere a resposta de /health
+        run: curl -sf localhost:3000/health
+
+      - name: Confere se os arquivos de cliente estão dentro da imagem
+        run: |
+          docker exec pulso-ci test -f dist/client/client.js
+          docker exec pulso-ci test -f dist/client/vote-page.html
+
+      - name: Encerra o container de teste
+        if: always()
+        run: docker rm -f pulso-ci || true
+
+  # Só publica em push direto para main: nunca em pull request, para não
+  # sobrescrever a tag latest com uma imagem ainda não revisada.
+  publica:
+    runs-on: ubuntu-latest
+    needs: imagem
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/josercf/pulso:latest
+            ghcr.io/josercf/pulso:${{ github.sha }}
