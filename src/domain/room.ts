@@ -8,7 +8,7 @@ export interface Round {
   status: RoundStatus
   /** Contadores por alternativa. Nunca sai daqui sem passar por toPublicRound. */
   counts: number[]
-  /** voterId para o indice votado. Permite trocar o voto sem inflar o total. */
+  /** voterId para o índice votado. Permite trocar o voto sem inflar o total. */
   voters: Map<string, number>
   openedAt: Date
   closedAt: Date | null
@@ -39,8 +39,8 @@ export const MIN_OPTION_COUNT = 2
 export const MAX_OPTION_COUNT = 8
 
 /**
- * Unica porta de saida do estado de uma rodada.
- * A distribuicao por alternativa so aparece depois da revelacao, para nao
+ * Única porta de saída do estado de uma rodada.
+ * A distribuição por alternativa só aparece depois da revelação, para não
  * ancorar quem ainda vai votar.
  */
 export function toPublicRound(round: Round): PublicRound {

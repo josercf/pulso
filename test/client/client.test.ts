@@ -352,6 +352,143 @@ describe('cliente do deck', () => {
     expect(fonte.fechada).toBe(true)
   })
 
+  it('erros do sse só desligam quando são consecutivos de verdade: um sucesso no meio zera a conta', async () => {
+    // Uma aula dura três horas e meia. Três quedas de rede sem relação nenhuma
+    // entre si, espalhadas por esse tempo todo, não podem matar o contador ao
+    // vivo. Só uma sequência ininterrupta de falhas pode.
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      }),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+
+    const fonte = FakeEventSource.instancias[0]!
+    fonte.emitir('error', {})
+    fonte.emitir('error', {})
+
+    // Sinal de vida: o stream voltou a entregar evento.
+    fonte.emitir('apuracao', { roundId: 'r1', recebidos: 12 })
+    expect(document.querySelector('.pulso-contador')?.textContent).toContain('12')
+
+    // Mais duas falhas. Na contagem antiga, que só sabia acumular, estas duas
+    // somadas às duas de antes já teriam derrubado a área de votação aqui.
+    fonte.emitir('error', {})
+    fonte.emitir('error', {})
+    expect(document.querySelector('.pulso-area')).not.toBeNull()
+    expect(fonte.fechada).toBe(false)
+
+    // Agora sim, a terceira consecutiva desde o último sinal de vida.
+    fonte.emitir('error', {})
+    expect(document.querySelector('.pulso-area')).toBeNull()
+    expect(fonte.fechada).toBe(true)
+  })
+
+  it('o evento open também zera a conta de falhas do sse', async () => {
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      }),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+
+    const fonte = FakeEventSource.instancias[0]!
+    fonte.emitir('error', {})
+    fonte.emitir('error', {})
+    fonte.emitir('open', {})
+    fonte.emitir('error', {})
+    fonte.emitir('error', {})
+
+    expect(document.querySelector('.pulso-area')).not.toBeNull()
+    expect(fonte.fechada).toBe(false)
+  })
+
+  it('uma rodada que abre depois de uma falha religa o stream, sem barulho na projeção', async () => {
+    // Sem caminho de volta, uma única falha ao abrir rodada deixava o contador
+    // projetado congelado no valor de abertura por todas as perguntas
+    // seguintes, e quem apresenta não via sinal nenhum de que algo mudou.
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const fetchFalso = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('sem rede'))
+      .mockResolvedValue({
+        ok: true,
+        json: async () => ({ roundId: 'r2', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      })
+
+    const cliente = (await carregarCliente()).create({
+      fetch: fetchFalso,
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+    expect(FakeEventSource.instancias).toHaveLength(1)
+
+    // Primeira rodada falha: desliga tudo, inclusive o stream.
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+    expect(document.querySelector('.pulso-area')).toBeNull()
+    expect(FakeEventSource.instancias[0]?.fechada).toBe(true)
+
+    // Slide seguinte, com o serviço de volta: a área reaparece e o stream religa.
+    montarQuiz('aula01-quiz2', 4)
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+
+    expect(document.querySelector('.pulso-area')).not.toBeNull()
+    expect(FakeEventSource.instancias).toHaveLength(2)
+
+    const novaFonte = FakeEventSource.instancias[1]!
+    novaFonte.emitir('apuracao', { roundId: 'r2', recebidos: 9 })
+    expect(document.querySelector('.pulso-contador')?.textContent).toContain('9')
+  })
+
+  it('depois de três falhas do sse, a rodada seguinte religa o stream com a conta zerada', async () => {
+    localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
+    montarQuiz('aula01-quiz1', 4)
+    const cliente = (await carregarCliente()).create({
+      fetch: vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ roundId: 'r1', optionCount: 4, status: 'aberta', recebidos: 0 }),
+      }),
+      EventSourceImpl: FakeEventSource,
+      baseUrl: 'https://vote.jrcf.dev',
+      location: { search: '' },
+    })
+    cliente.start()
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+
+    const fonte = FakeEventSource.instancias[0]!
+    fonte.emitir('error', {})
+    fonte.emitir('error', {})
+    fonte.emitir('error', {})
+    expect(document.querySelector('.pulso-area')).toBeNull()
+
+    montarQuiz('aula01-quiz2', 4)
+    await cliente.handleSlide(document.querySelector('.quiz-slide')!)
+    expect(FakeEventSource.instancias).toHaveLength(2)
+    expect(document.querySelector('.pulso-area')).not.toBeNull()
+
+    const novaFonte = FakeEventSource.instancias[1]!
+    novaFonte.emitir('error', {})
+    novaFonte.emitir('error', {})
+    expect(document.querySelector('.pulso-area')).not.toBeNull()
+  })
+
   it('reveal() bem sucedido desenha as barras a partir da resposta', async () => {
     localStorage.setItem('pulso.session', 'X7K2QP.tokensecreto')
     montarQuiz('aula01-quiz1', 4)

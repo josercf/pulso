@@ -2,10 +2,6 @@
   "name": "pulso",
   "version": "1.0.0",
   "description": "Votação ao vivo para apresentações. A plateia aponta a câmera do celular para um QR code, vota em uma alternativa, e quem apresenta vê a distribuição das respostas no momento em que decidir revelá-la.",
-  "main": "index.js",
-  "directories": {
-    "doc": "docs"
-  },
   "scripts": {
     "test": "vitest run",
     "dev": "tsx watch src/index.ts",
@@ -17,9 +13,7 @@
     "type": "git",
     "url": "git+https://github.com/josercf/pulso.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "bugs": {
     "url": "https://github.com/josercf/pulso/issues"

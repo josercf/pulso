@@ -31,7 +31,7 @@ O estado da rodada em andamento vive em memória no processo. O PostgreSQL receb
 | Restart do container durante uma rodada perde os votos daquela rodada | Rodadas duram cerca de 60 segundos e deploys acontecem fora do horário de aula. O remédio em sala é reabrir a rodada, que leva um clique |
 | Estado em memória impede rodar mais de uma réplica | Uma réplica atende folgadamente dezenas de votantes. Escalar horizontalmente exigiria estado externo, e isso está registrado como trabalho futuro |
 | Vazamento de memória por salas que nunca são encerradas | TTL de 12 horas por sala, com varredura a cada 5 minutos |
-| Falha de escrita no arquivamento passar despercebida | O erro é registrado em log de nível `error` e exposto no `/health` |
+| Falha de escrita no arquivamento passar despercebida | Cada erro de escrita é registrado em log de nível `error`. A indisponibilidade do banco na subida aparece no `/health` como `archive: off`, porque o campo vem do arquivador que de fato foi construído, e não da configuração |
 
 ## Consequências
 

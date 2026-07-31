@@ -1,3 +1,11 @@
+/**
+ * Faixa válida de duração de uma sala, em horas. Vale tanto para a variável de
+ * ambiente ROOM_TTL_HOURS quanto para o ttlHours enviado no corpo da criação de
+ * sala: são a mesma grandeza e não podem divergir.
+ */
+export const TTL_HORAS_MIN = 1
+export const TTL_HORAS_MAX = 168
+
 export interface Config {
   port: number
   adminKey: string
@@ -54,7 +62,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       .map((o) => o.trim())
       .filter(Boolean),
     databaseUrl: env.DATABASE_URL?.trim() || null,
-    roomTtlHours: inteiro(env, 'ROOM_TTL_HOURS', 12, 1, 168),
+    roomTtlHours: inteiro(env, 'ROOM_TTL_HOURS', 12, TTL_HORAS_MIN, TTL_HORAS_MAX),
     logLevel: env.LOG_LEVEL?.trim() || 'info',
   }
 }

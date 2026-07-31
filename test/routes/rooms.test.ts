@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../../src/server.js'
-import { loadConfig } from '../../src/config.js'
+import { TTL_HORAS_MAX, TTL_HORAS_MIN, loadConfig } from '../../src/config.js'
 import { RoomStore } from '../../src/domain/room-store.js'
 import { DomainError } from '../../src/domain/errors.js'
+import { type Archive, nullArchive } from '../../src/persistence/archive.js'
 
 const config = loadConfig({
   ADMIN_KEY: 'chave-secreta',
@@ -73,15 +74,115 @@ describe('POST /rooms', () => {
 
     await appComRelogioFixo.close()
   })
+
+  describe('validação de ttlHours', () => {
+    async function criarComTtl(ttlHours: unknown) {
+      return app.inject({
+        method: 'POST',
+        url: '/rooms',
+        headers: { 'x-admin-key': 'chave-secreta' },
+        payload: { ttlHours },
+      })
+    }
+
+    it('recusa ttlHours não numérico, sem criar sala nenhuma', async () => {
+      // Antes disto, um valor assim virava um expiresAt inválido: uma sala que
+      // o sweep() nunca conseguia remover, porque nenhuma comparação de data
+      // com NaN é verdadeira.
+      const resposta = await criarComTtl('doze')
+      expect(resposta.statusCode).toBe(400)
+      expect(resposta.json().error).toBe('ttl_hours_invalido')
+      expect(app.store.size()).toBe(0)
+    })
+
+    it('recusa ttlHours zero, que criaria uma sala já vencida', async () => {
+      const resposta = await criarComTtl(0)
+      expect(resposta.statusCode).toBe(400)
+      expect(resposta.json().error).toBe('ttl_hours_invalido')
+      expect(app.store.size()).toBe(0)
+    })
+
+    it('recusa ttlHours negativo', async () => {
+      const resposta = await criarComTtl(-5)
+      expect(resposta.statusCode).toBe(400)
+      expect(resposta.json().error).toBe('ttl_hours_invalido')
+      expect(app.store.size()).toBe(0)
+    })
+
+    it('recusa ttlHours acima do teto, que criaria sala mais longeva que o container', async () => {
+      const resposta = await criarComTtl(TTL_HORAS_MAX + 1)
+      expect(resposta.statusCode).toBe(400)
+      expect(resposta.json().error).toBe('ttl_hours_invalido')
+      expect(app.store.size()).toBe(0)
+    })
+
+    it('recusa ttlHours fracionário', async () => {
+      const resposta = await criarComTtl(2.5)
+      expect(resposta.statusCode).toBe(400)
+      expect(resposta.json().error).toBe('ttl_hours_invalido')
+      expect(app.store.size()).toBe(0)
+    })
+
+    it('aceita os dois extremos da faixa válida, a mesma de ROOM_TTL_HOURS', async () => {
+      for (const valor of [TTL_HORAS_MIN, TTL_HORAS_MAX]) {
+        const resposta = await criarComTtl(valor)
+        expect(resposta.statusCode).toBe(201)
+        expect(new Date(resposta.json().expiresAt).getTime()).not.toBeNaN()
+      }
+    })
+
+    it('sem ttlHours no corpo, vale o padrão da configuração', async () => {
+      const resposta = await app.inject({
+        method: 'POST',
+        url: '/rooms',
+        headers: { 'x-admin-key': 'chave-secreta' },
+        payload: {},
+      })
+      expect(resposta.statusCode).toBe(201)
+      expect(new Date(resposta.json().expiresAt).getTime()).not.toBeNaN()
+    })
+  })
 })
 
 describe('GET /health', () => {
+  const configComBanco = loadConfig({
+    ADMIN_KEY: 'chave-secreta',
+    PUBLIC_BASE_URL: 'https://vote.jrcf.dev',
+    DATABASE_URL: 'postgres://pulso:x@localhost:5432/pulso',
+  })
+
+  const arquivoFalso: Archive = {
+    async save() {
+      /* nada a fazer: aqui só interessa não ser o nullArchive */
+    },
+  }
+
   it('reporta arquivamento desligado quando não há banco', async () => {
     const app = buildApp({ config })
     await app.ready()
     const resposta = await app.inject({ method: 'GET', url: '/health' })
     expect(resposta.statusCode).toBe(200)
     expect(resposta.json()).toMatchObject({ ok: true, archive: 'off', rooms: 0 })
+    await app.close()
+  })
+
+  it('reporta arquivamento ligado quando o arquivador real foi construído', async () => {
+    const app = buildApp({ config: configComBanco, archive: arquivoFalso })
+    await app.ready()
+    const resposta = await app.inject({ method: 'GET', url: '/health' })
+    expect(resposta.json()).toMatchObject({ archive: 'postgres' })
+    await app.close()
+  })
+
+  it('com banco configurado mas fora do ar, reporta off e não postgres', async () => {
+    // Este é o estado que o index.ts produz quando createPostgresArchive falha
+    // na subida: DATABASE_URL definida, arquivador caído para o nullArchive.
+    // Reportar a partir da configuração escondia justamente esta falha, e o
+    // OPERACAO.md tem uma linha de diagnóstico que depende dela aparecer.
+    const app = buildApp({ config: configComBanco, archive: nullArchive })
+    await app.ready()
+    const resposta = await app.inject({ method: 'GET', url: '/health' })
+    expect(resposta.json()).toMatchObject({ archive: 'off' })
     await app.close()
   })
 

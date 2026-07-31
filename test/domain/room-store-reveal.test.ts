@@ -123,7 +123,7 @@ describe('RoomStore, revelação', () => {
     expect(() => outro.reveal(round.id, sala.hostToken)).not.toThrow()
   })
 
-  it('falha sincrona de arquivamento tambem nao propaga para quem revelou', async () => {
+  it('falha síncrona de arquivamento também não propaga para quem revelou', async () => {
     const erros: unknown[] = []
     const quebradoSincrono: Archive = {
       // Sem async: o throw acontece antes de qualquer promise existir.

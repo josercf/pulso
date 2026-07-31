@@ -87,10 +87,10 @@ describe('createPostgresArchive', () => {
     const pool = {
       query: vi
         .fn()
-        .mockRejectedValueOnce(new Error('permissao negada')),
+        .mockRejectedValueOnce(new Error('permissão negada')),
       end,
     }
-    await expect(createPostgresArchive('postgres://x', { pool })).rejects.toThrow('permissao negada')
+    await expect(createPostgresArchive('postgres://x', { pool })).rejects.toThrow('permissão negada')
     expect(end).not.toHaveBeenCalled()
   })
 })

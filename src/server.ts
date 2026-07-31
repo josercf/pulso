@@ -28,6 +28,17 @@ declare module 'fastify' {
 
 const INTERVALO_SWEEP_MS = 5 * 60 * 1000
 
+/**
+ * Quantidade de proxies reversos na frente do serviço. Em produção é exatamente
+ * um, o nginx-proxy-manager do home01. Confiar em todos (trustProxy: true) faz o
+ * Fastify aceitar a entrada mais à esquerda de X-Forwarded-For, que qualquer
+ * cliente pode forjar, e com isso o limite de votos por IP vira decoração: quem
+ * abusa ganha um balde novo a cada requisição enquanto a turma inteira, que sai
+ * legitimamente por um IP só, divide um balde. Com a contagem de saltos vale o
+ * endereço que o nosso proxy acrescenta, e só ele.
+ */
+const SALTOS_DE_PROXY = 1
+
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { config } = deps
   const archive = deps.archive ?? nullArchive
@@ -35,7 +46,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: { level: config.logLevel },
     bodyLimit: 4096,
-    trustProxy: true,
+    trustProxy: SALTOS_DE_PROXY,
   })
 
   const store =
@@ -71,10 +82,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(votePageRoutes, { store, config })
   app.register(clientRoutes)
 
+  // O arquivamento é reportado a partir do Archive que de fato foi construído,
+  // nunca a partir da configuração. Quando o banco está fora, o index.ts cai
+  // para o nullArchive, e é isso que o operador precisa enxergar aqui: dizer
+  // "postgres" só porque DATABASE_URL existe esconderia justamente a falha.
   app.get('/health', async () => ({
     ok: true,
     rooms: store.size(),
-    archive: config.databaseUrl ? 'postgres' : 'off',
+    archive: archive === nullArchive ? 'off' : 'postgres',
     uptime: Math.round(process.uptime()),
   }))
 

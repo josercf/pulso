@@ -32,4 +32,10 @@ export const erros = {
     ),
   questionKeyInvalida: () =>
     new DomainError('question_key_invalida', 400, 'questionKey ausente ou inválida.'),
+  ttlHoursInvalido: (min: number, max: number) =>
+    new DomainError(
+      'ttl_hours_invalido',
+      400,
+      `ttlHours deve ser um número inteiro entre ${min} e ${max} horas.`,
+    ),
 }

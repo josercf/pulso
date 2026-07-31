@@ -186,12 +186,12 @@ export class RoomStore {
     if (room.openRoundKey === round.questionKey) room.openRoundKey = null
 
     // Capturado antes do closure: dentro do then() o campo volta a ser
-    // Date | null aos olhos do compilador, porque e mutavel por fora.
+    // Date | null aos olhos do compilador, porque é mutável por fora.
     const revealedAt = round.closedAt
 
     // Arquivamento nunca bloqueia nem derruba a revelação.
-    // Promise.resolve().then(...) garante que mesmo um throw sincrono dentro
-    // de save() vire uma rejeicao capturada pelo catch, e nao um throw direto.
+    // Promise.resolve().then(...) garante que mesmo um throw síncrono dentro
+    // de save() vire uma rejeição capturada pelo catch, e não um throw direto.
     void Promise.resolve()
       .then(() =>
         this.archive.save({

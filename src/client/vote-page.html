@@ -121,6 +121,11 @@
       } else if (resposta.status === 409) {
         estado.textContent = "A votação já foi encerrada";
         marcar(-1);
+      } else if (resposta.status === 429) {
+        // Mandar tocar de novo aqui só gastaria o pouco que sobrou do limite.
+        // A orientação certa é esperar, não insistir.
+        estado.textContent = "Muitos votos ao mesmo tempo. Aguarde um instante";
+        marcar(-1);
       } else {
         estado.textContent = "Não foi possível registrar. Toque de novo";
         marcar(-1);

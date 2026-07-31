@@ -2,6 +2,8 @@
  * Cliente do Pulso para decks Reveal.js.
  * Sem dependências, sem build. Tudo aqui degrada em silêncio:
  * qualquer falha desliga a votação e o deck segue no comportamento local.
+ * A degradação não é definitiva: uma rodada que abre depois disso religa a
+ * votação e o tempo real, também sem barulho nenhum na projeção.
  */
 (function (global) {
   var CHAVE_SESSAO = 'pulso.session'
@@ -20,7 +22,6 @@
     var sessao = null
     var fonte = null
     var falhasSse = 0
-    var rodadaPorChave = {}
     var containerAtivo = null
     var rodadaAtiva = null
 
@@ -81,7 +82,16 @@
         return
       }
 
+      // Qualquer sinal de vida zera o contador. Sem isso, "MAX_FALHAS_SSE
+      // falhas consecutivas" viraria "MAX_FALHAS_SSE falhas ao longo da aula
+      // inteira", e três quedas de rede sem relação nenhuma entre si, espalhadas
+      // por três horas e meia, matariam o contador ao vivo de vez.
+      fonte.addEventListener('open', function () {
+        falhasSse = 0
+      })
+
       fonte.addEventListener('apuracao', function (e) {
+        falhasSse = 0
         var dados = JSON.parse(e.data)
         if (rodadaAtiva && dados.roundId === rodadaAtiva.roundId) {
           mostrarContador(dados.recebidos)
@@ -89,18 +99,17 @@
       })
 
       fonte.addEventListener('rodada-revelada', function (e) {
+        falhasSse = 0
         var dados = JSON.parse(e.data)
         if (rodadaAtiva && dados.roundId === rodadaAtiva.roundId) {
           desenharBarras(dados.counts, dados.total)
         }
       })
 
-      if (fonte.addEventListener) {
-        fonte.addEventListener('error', function () {
-          falhasSse += 1
-          if (falhasSse >= MAX_FALHAS_SSE) desligar()
-        })
-      }
+      fonte.addEventListener('error', function () {
+        falhasSse += 1
+        if (falhasSse >= MAX_FALHAS_SSE) desligar()
+      })
     }
 
     function containerDoSlide(slide) {
@@ -201,7 +210,15 @@
         }
         var rodada = await resposta.json()
         rodadaAtiva = rodada
-        rodadaPorChave[questionKey] = rodada
+
+        // Caminho de volta. Se o stream caiu antes, uma rodada que abre agora
+        // prova que o serviço voltou, então vale religar o tempo real em vez de
+        // deixar o contador projetado congelado no valor de abertura pelo resto
+        // da aula. Continua tudo em silêncio na projeção.
+        if (!fonte) {
+          falhasSse = 0
+          conectar()
+        }
 
         garantirArea(container)
         mostrarContador(rodada.recebidos || 0)
