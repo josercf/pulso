@@ -6,11 +6,20 @@ O serviço é genérico: ele conhece salas e rodadas de votação, não conhece 
 
 ## Estado
 
-Em especificação. Nada implementado ainda.
+Implementado e testado. Veja `docs/OPERACAO.md` para subir no servidor e usar em sala.
 
-A especificação completa está em [`docs/superpowers/specs/2026-07-30-votacao-ao-vivo-design.md`](docs/superpowers/specs/2026-07-30-votacao-ao-vivo-design.md).
+- Especificação: `docs/superpowers/specs/2026-07-30-votacao-ao-vivo-design.md`
+- Decisão de arquitetura: `docs/adrs/ADR-001-estado-em-memoria-com-arquivamento-na-revelacao.md`
 
-## Como vai funcionar
+## Rodar local
+
+```bash
+npm ci
+npm test
+ADMIN_KEY=desenvolvimento PUBLIC_BASE_URL=http://localhost:3000 npm run dev
+```
+
+## Como funciona
 
 1. Antes do evento, o apresentador cria uma sala e recebe um código curto e um token de host.
 2. O deck da apresentação carrega `client.js` do serviço e abre uma rodada ao chegar em cada pergunta.
